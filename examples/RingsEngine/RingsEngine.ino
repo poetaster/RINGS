@@ -80,39 +80,6 @@ int pitch_in = 60;
 //    float   model_in = IN0(3);
 //    float   *trig_in = IN(4);
 
-// clock timer  stuff
-
-#define TIMER_INTERRUPT_DEBUG         0
-#define _TIMERINTERRUPT_LOGLEVEL_     4
-
-// Can be included as many times as necessary, without `Multiple Definitions` Linker Error
-#include "RPi_Pico_TimerInterrupt.h"
-
-//unsigned int SWPin = CLOCKIN;
-
-#define TIMER0_INTERVAL_MS 20.833333333333   // \20.833333333333running at 48Khz
-#define DEBOUNCING_INTERVAL_MS   2// 80
-#define LOCAL_DEBUG              0
-
-volatile int counter = 0;
-
-// Init RPI_PICO_Timer, can use any from 0-15 pseudo-hardware timers
-RPI_PICO_Timer ITimer0(0);
-
-bool TimerHandler0(struct repeating_timer *t) {
-  (void) t;
-  bool sync = true;
-
-  if ( DAC.availableForWrite() ) {
-    for (size_t i = 0; i < kBlockSize; i++) {
-      DAC.write( voices[0].obuff[i]);
-    }
-    counter =  1;
-  }
-  return true;
-}
-
-
 // utility
 double randomDouble(double minf, double maxf)
 {
@@ -129,16 +96,6 @@ void setup() {
   if (debugging) {
     Serial.begin(57600);
     Serial.println(F("YUP"));
-  }
-  // pwm timing setup
-  // we're using a pseudo interrupt for the render callback since internal dac callbacks crash
-  // Frequency in float Hz
-  //ITimer0.attachInterrupt(TIMER_FREQ_HZ, TimerHandler0);
-  if (ITimer0.attachInterruptInterval(TIMER0_INTERVAL_MS, TimerHandler0)) // that's 48kHz
-  {
-    if (debugging) Serial.print(F("Starting  ITimer0 OK, millis() = ")); Serial.println(millis());
-  }  else {
-    if (debugging) Serial.println(F("Can't set ITimer0. Select another freq. or timer"));
   }
 
   // set up Pico PWM audio output
@@ -239,9 +196,9 @@ void updateRingsAudio() {
   float   *trig_in; // = IN(1);
 
   float   voct_in = pitch_in * 1.0f; // IN0(2);
-  
+
   //Serial.println(voct_in);
-  
+
   float   struct_in = harm_in; // IN0(3);
   float   bright_in = timbre_in; // IN0(4);
 
@@ -401,7 +358,7 @@ void updateRingsAudio() {
 
   for (size_t i = 0; i < size; ++i) {
     // we mix down to mono
-    obuff[i] =   stmlib::Clip16(static_cast<int32_t>(( (voices[0].out[i] * gain) + ( voices[0].aux[i] * gain) ) * 32768.0f));
+    obuff[i] =   stmlib::Clip16(static_cast<int32_t>(( (voices[0].out[i] ) + ( voices[0].aux[i] ) ) * 32768.0f));
 
     // obuff[i] = (int16_t)(voices[0].out[i] * 32768.0f);
     // abuff[i] = stmlib::Clip16(static_cast<int16_t>(aux[i] * 32768.0f));
@@ -413,9 +370,16 @@ void updateRingsAudio() {
 
 void loop() {
   // when the osc buffer has been written to PWM buffer
-  if ( counter > 0 ) {
+
+
+  if ( DAC.availableForWrite() ) {
+    
     updateRingsAudio();
-    counter = 0; // increments on each pass of the timer when the timer writes
+    
+    for (size_t i = 0; i < kBlockSize; i++) {
+      DAC.write( voices[0].obuff[i]);
+    }
+
   }
 
 
@@ -440,25 +404,25 @@ void loop1() {
   float decay = randomDouble(0.1, 0.4);
 
   //octave_in = octave;
- 
+
   pitch_in = pitch;
   harm_in = harmonics;
   morph_in = morph;
   timbre_in = timbre;
-  
+
   if (trigger < 0.1) {
     trigger_in = 0.0f;
   } else {
     trigger_in = trigger;
   }
-  
+
   engineInc++ ;
   if (engineInc > 8) {
     engineCount ++; // don't switch engine so often :)
     engineInc = 0;
     engine_in = engineCount;
   }
-  
+
   if (engineCount > 5) engineCount = 0;
 
   delay(2000);
